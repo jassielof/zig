@@ -2187,8 +2187,6 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
-            // https://github.com/ziglang/zig/issues/2256
-            .skip_modules = &.{"std"},
             .extra_target = true,
         },
 
@@ -3667,6 +3665,15 @@ const c_abi_targets = blk: {
         },
 
         // Windows Targets
+
+        .{
+            .target = .{
+                .cpu_arch = .aarch64,
+                .os_tag = .windows,
+                .abi = .gnu,
+            },
+            .use_llvm = true,
+        },
 
         .{
             .target = .{
