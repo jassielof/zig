@@ -3348,7 +3348,7 @@ const Reloc = struct {
             .size => switch (reloc.target()) {
                 .symbol => |target_sym_id| target_sym_id.size(elf),
                 .section, .node => 0, // uses a section symbol which always have a size of 0
-            },
+            } +% reloc.addend.unsigned,
 
             .gotabs_symbol => {
                 const got_vaddr = elf.shndx.got.vaddr(elf);
@@ -12447,10 +12447,11 @@ pub fn lostTracking(
     const di = elf.dwarf.getDeclIfExists(inst) orelse return;
     const decl_ni = di.ptr(&elf.dwarf).debug_info_ni.unwrap() orelse return;
     try decl_ni.nextMoved(comp.gpa, &elf.mf);
+    elf.resetNodeRelocs(decl_ni);
+    elf.dwarf.resetNodeRelocs(decl_ni);
     var di_nw: MappedFile.Node.Writer = undefined;
     decl_ni.writer(comp.gpa, &elf.mf, &di_nw);
     defer di_nw.deinit();
-    elf.resetNodeRelocs(decl_ni);
     elf.dwarf.lostTracking(&di_nw) catch |err| switch (err) {
         else => |e| return e,
         error.WriteFailed => unreachable,

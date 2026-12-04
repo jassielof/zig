@@ -2872,14 +2872,6 @@ pub fn update(comp: *Compilation, main_progress_node: std.Progress.Node) UpdateE
             whole.cache_manifest = &man;
             try addNonIncrementalStuffToCacheManifest(comp, &man);
 
-            // Under `--time-report`, ignore cache hits; do the work anyway for those juicy numbers.
-            const ignore_hit = comp.time_report != null;
-
-            if (ignore_hit) {
-                // We're going to do the work regardless of whether this is a hit or a miss.
-                man.want_shared_lock = false;
-            }
-
             var diag: Cache.Manifest.CheckDiagnostic = undefined;
             const status = man.check(&diag, main_progress_node) catch |err| switch (err) {
                 error.Canceled, error.OutOfMemory => |e| return e,
@@ -2887,8 +2879,8 @@ pub fn update(comp: *Compilation, main_progress_node: std.Progress.Node) UpdateE
                     return comp.setMiscFailure(.check_whole_cache, "checking cache failed: {f}", .{diag.fmt(&man)});
                 },
             };
-            log.debug("{s} whole cache {f} ignore_hit={}", .{ comp.root_name, status.fmt(&man), ignore_hit });
-            if (status == .hit and !ignore_hit) {
+            log.debug("{s} whole cache {f}", .{ comp.root_name, status.fmt(&man) });
+            if (status == .hit) {
                 // In this case the cache hit contains the full set of file system inputs. Nice!
                 if (comp.file_system_inputs) |buf| try man.populateFileSystemInputs(buf);
                 if (comp.parent_whole_cache) |pwc| {
@@ -2905,11 +2897,6 @@ pub fn update(comp: *Compilation, main_progress_node: std.Progress.Node) UpdateE
                 assert(whole.lock == null);
                 whole.lock = man.toOwnedLock();
                 return;
-            }
-
-            if (ignore_hit) {
-                // Okay, now set this back so that `Manifest.finalize` will downgrade our lock later.
-                man.want_shared_lock = true;
             }
 
             // Compile the artifacts to a temporary directory.
@@ -3267,6 +3254,8 @@ fn flush(comp: *Compilation, arena: Allocator) (Io.Cancelable || Allocator.Error
             };
             defer gpa.free(llvm_triple);
 
+            const any_minsize = llvm_object.any_minsize;
+
             // At this point we've emitted the IR/bitcode, so unless we're using incremental (where
             // we need to preserve state for future updates), we are allowed to free `llvm_object`.
             // We want to do this if possible because it can sometimes significantly reduce peak RSS
@@ -3332,6 +3321,7 @@ fn flush(comp: *Compilation, arena: Allocator) (Io.Cancelable || Allocator.Error
                     const p = try comp.resolveEmitPathFlush(arena, .artifact, raw);
                     break :p try p.toStringZ(arena);
                 },
+                .any_minsize = any_minsize,
             }) catch |err| switch (err) {
                 error.AlreadyReported => return,
                 else => |e| return e,
