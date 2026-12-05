@@ -681,7 +681,11 @@ const Future = struct {
     ) Allocator.Error!*Future {
         const max_context_misalignment = context_alignment.toByteUnits() -| @alignOf(Future);
         const worst_case_context_offset = context_alignment.forward(@sizeOf(Future) + max_context_misalignment);
-        const worst_case_result_offset = result_alignment.forward(worst_case_context_offset + context.len);
+
+        const max_result_misalignment = result_alignment.toByteUnits() -| @alignOf(Future);
+        const worst_case_result_offset = result_alignment.forward(worst_case_context_offset + context.len +
+            max_result_misalignment);
+
         const alloc_len = worst_case_result_offset + result_len;
 
         const future: *Future = @ptrCast(@alignCast(try gpa.alignedAlloc(u8, .of(Future), alloc_len)));
@@ -12419,7 +12423,7 @@ fn posixConnect(
         .CONNRESET => return syscall.fail(error.ConnectionResetByPeer),
         .HOSTUNREACH => return syscall.fail(error.HostUnreachable),
         .NETUNREACH => return syscall.fail(error.NetworkUnreachable),
-        .TIMEDOUT => return syscall.fail(error.Timeout),
+        .TIMEDOUT => return syscall.fail(error.ConnectionTimedOut),
         .ACCES => return syscall.fail(error.AccessDenied),
         .NETDOWN => return syscall.fail(error.NetworkDown),
         .BADF => |err| return syscall.errnoBug(err), // File descriptor used after closed.
@@ -12610,7 +12614,7 @@ fn netConnectIpWindows(
         .CANCELLED => unreachable,
         .INSUFFICIENT_RESOURCES => return error.SystemResources,
         .CONNECTION_REFUSED => return error.ConnectionRefused,
-        .IO_TIMEOUT => return error.Timeout,
+        .IO_TIMEOUT => return error.ConnectionTimedOut,
         else => |status| return windows.unexpectedStatus(status),
     }
     return .{ .handle = socket_handle, .address = bound_address };
@@ -15927,7 +15931,7 @@ fn childKillPosix(child: *process.Child) !void {
 
     const pid = child.id.?;
 
-    while (true) switch (posix.errno(posix.system.kill(pid, .TERM))) {
+    while (true) switch (posix.errno(posix.system.kill(pid, .KILL))) {
         .SUCCESS => break,
         .INTR => continue,
         .PERM => return error.PermissionDenied,
