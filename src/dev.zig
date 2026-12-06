@@ -1,7 +1,7 @@
 pub const Env = enum {
     /// zig1 features
     /// - `-ofmt=c` only
-    /// - `-OReleaseFast` or `-OReleaseSmall` only
+    /// - `-Ofast` or `-Osmall` only
     /// - no `@setRuntimeSafety(true)`
     bootstrap,
 
@@ -33,7 +33,7 @@ pub const Env = enum {
     cbe,
 
     /// - sema
-    /// - zig build-* -fincremental -fllvm -flld --listen=-`
+    /// - `zig build-* -fincremental -fllvm -flld --listen=-`
     llvm,
 
     /// - sema
@@ -89,6 +89,7 @@ pub const Env = enum {
                 .run_command,
                 .ar_command,
                 .clang_command,
+                .fmt_command,
                 .stdio_listen,
                 .build_import_lib,
                 .make_executable,
@@ -127,7 +128,6 @@ pub const Env = enum {
                 => true,
                 .cc_command,
                 .translate_c_command,
-                .fmt_command,
                 .init_command,
                 .targets_command,
                 .version_command,
