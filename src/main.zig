@@ -660,12 +660,6 @@ const compile_usage =
     \\  --embed-dir=[dir]         Add directory to embed search path
     \\  -D[macro]=[value]         Define C [macro] to [value] (1 if [value] omitted)
     \\  -cflags [flags] --        Set extra flags for the next positional C source files
-    \\  -rcflags [flags] --       Set extra flags for the next positional .rc source files
-    \\  -rcincludes=[type]        Set the type of includes to use when compiling .rc source files
-    \\    any                     (default) Use msvc if available, fall back to gnu
-    \\    msvc                    Use msvc include paths (must be present on the system)
-    \\    gnu                     Use mingw include paths (distributed with Zig)
-    \\    none                    Do not use any autodetected include paths
     \\
     \\Global Link Options:
     \\  -T[script], --script [script]  Use a custom linker script
@@ -947,6 +941,7 @@ fn buildOutputType(
     var linker_enable_new_dtags: ?bool = null;
     var disable_c_depfile = false;
     var linker_sort_section: ?link.File.Lld.Elf.SortSection = null;
+    var icf: ?Compilation.Config.Icf = null;
     var linker_gc_sections: ?bool = null;
     var linker_compress_debug_sections: ?std.zig.CompressDebugSections = null;
     var linker_allow_shlib_undefined: ?bool = null;
@@ -1018,10 +1013,7 @@ fn buildOutputType(
     var error_limit: ?Zcu.ErrorInt = null;
     // These are before resolving sysroot.
     var extra_cflags: std.ArrayList([]const u8) = .empty;
-    var extra_rcflags: std.ArrayList([]const u8) = .empty;
     var symbol_wrap_set: std.array_hash_map.String(void) = .empty;
-    var rc_includes: std.zig.RcIncludes = .any;
-    var manifest_file: ?[]const u8 = null;
     var linker_export_symbol_names: std.ArrayList([]const u8) = .empty;
     var build_root_path: ?[]const u8 = null;
 
@@ -1186,19 +1178,6 @@ fn buildOutputType(
                             };
                             if (mem.eql(u8, next_arg, "--")) break;
                             try extra_cflags.append(arena, next_arg);
-                        }
-                    } else if (mem.eql(u8, arg, "-rcincludes")) {
-                        rc_includes = parseRcIncludes(args_iter.nextOrFatal());
-                    } else if (mem.cutPrefix(u8, arg, "-rcincludes=")) |rest| {
-                        rc_includes = parseRcIncludes(rest);
-                    } else if (mem.eql(u8, arg, "-rcflags")) {
-                        extra_rcflags.shrinkRetainingCapacity(0);
-                        while (true) {
-                            const next_arg = args_iter.next() orelse {
-                                fatal("expected -- after -rcflags", .{});
-                            };
-                            if (mem.eql(u8, next_arg, "--")) break;
-                            try extra_rcflags.append(arena, next_arg);
                         }
                     } else if (mem.eql(u8, arg, "--color")) {
                         const next_arg = args_iter.next() orelse {
@@ -1877,9 +1856,8 @@ fn buildOutputType(
                         contains_res_file = true;
                     },
                     .manifest => {
-                        if (manifest_file) |other| {
-                            fatal("only one manifest file can be specified, found {q} after {q}", .{ arg, other });
-                        } else manifest_file = arg;
+                        std.log.info("resource compilation has moved to an external package: https://codeberg.org/ziglang/rc", .{});
+                        fatal("manifest files not supported directly by zig compiler: {q}", .{arg});
                     },
                     .def => {
                         linker_module_definition_file = arg;
@@ -1896,8 +1874,8 @@ fn buildOutputType(
                         });
                     },
                     .rc => {
-                        std.log.info("windows resource compilers such as resinator convert rc files into usable res objects", .{});
-                        fatal("rc files not supported directly by zig compiler", .{});
+                        std.log.info("resource compilation has moved to an external package: https://codeberg.org/ziglang/rc", .{});
+                        fatal("rc files not supported directly by zig compiler: {q}", .{arg});
                     },
                     .zig => {
                         if (root_src_file) |other| {
@@ -1905,9 +1883,6 @@ fn buildOutputType(
                         } else root_src_file = arg;
                     },
                     .unknown => {
-                        if (std.ascii.eqlIgnoreCase(".xml", fs.path.extension(arg))) {
-                            warn("embedded manifest files must have the extension '.manifest'", .{});
-                        }
                         fatal("unrecognized file extension of parameter {q}", .{arg});
                     },
                 }
@@ -2018,16 +1993,13 @@ fn buildOutputType(
                             contains_res_file = true;
                         },
                         .manifest => {
-                            if (manifest_file) |other| {
-                                fatal("only one manifest file can be specified, found {q} after previously specified manifest {q}", .{ it.only_arg, other });
-                            } else manifest_file = it.only_arg;
+                            fatal("resource compilation has moved to an external package: https://codeberg.org/ziglang/rc", .{});
                         },
                         .def => {
                             linker_module_definition_file = it.only_arg;
                         },
                         .rc => {
-                            std.log.info("windows resource compilers such as resinator convert rc files into usable res objects", .{});
-                            fatal("rc files not supported directly by zig compiler", .{});
+                            fatal("resource compilation has moved to an external package: https://codeberg.org/ziglang/rc", .{});
                         },
                         .zig => {
                             if (root_src_file) |other| {
@@ -2684,6 +2656,10 @@ fn buildOutputType(
                     linker_print_icf_sections = true;
                 } else if (mem.eql(u8, arg, "--print-map")) {
                     linker_print_map = true;
+                } else if (mem.eql(u8, arg, "--icf")) {
+                    icf = parseIcf(linker_args_it.nextOrFatal());
+                } else if (mem.cutPrefix(u8, arg, "--icf=")) |rest| {
+                    icf = parseIcf(rest);
                 } else if (mem.eql(u8, arg, "-n") or mem.eql(u8, arg, "--nmagic")) {
                     linker_nmagic = true;
                 } else if (mem.eql(u8, arg, "--fatal-warnings")) {
@@ -3353,9 +3329,6 @@ fn buildOutputType(
     }
 
     if (target.ofmt != .coff) {
-        if (manifest_file != null) {
-            fatal("manifest file is not allowed unless the target object format is coff (Windows/UEFI)", .{});
-        }
         if (contains_res_file) {
             fatal("res files are not allowed unless the target object format is coff (Windows/UEFI)", .{});
         }
@@ -3596,7 +3569,7 @@ fn buildOutputType(
     defer file_system_inputs.deinit(gpa);
 
     // Deduplicate rpath entries
-    var rpath_dedup = std.array_hash_map.String(void){};
+    var rpath_dedup: std.array_hash_map.String(void) = .empty;
     for (create_module.rpath_list.items) |rpath| {
         try rpath_dedup.put(arena, rpath, {});
     }
@@ -3629,8 +3602,6 @@ fn buildOutputType(
         .rpath_list = create_module.rpath_list.items,
         .symbol_wrap_set = symbol_wrap_set,
         .c_source_files = create_module.c_source_files.items,
-        .manifest_file = manifest_file,
-        .rc_includes = rc_includes,
         .mingw_unicode_entry_point = mingw_unicode_entry_point,
         .link_inputs = create_module.link_inputs.items,
         .windows_lib_names = create_module.windows_libs.keys(),
@@ -4000,12 +3971,12 @@ fn createModule(
             // If this returns null, we let it fall through to the case below which will
             // run the full parse function and do proper error handling.
             if (std.Target.Query.parseCpuArch(target_parse_options)) |cpu_arch| {
-                var llvm_to_zig_name = std.StringHashMap([]const u8).init(gpa);
-                defer llvm_to_zig_name.deinit();
+                var llvm_to_zig_name: std.array_hash_map.String([]const u8) = .empty;
+                defer llvm_to_zig_name.deinit(gpa);
 
                 for (cpu_arch.allFeaturesList()) |feature| {
                     const llvm_name = feature.llvm_name orelse continue;
-                    try llvm_to_zig_name.put(llvm_name, feature.name);
+                    try llvm_to_zig_name.put(gpa, llvm_name, feature.name);
                 }
 
                 var mcpu_buffer: std.ArrayList(u8) = .empty;
@@ -5079,13 +5050,15 @@ const info_rc =
     \\Windows resource compilation has moved to an external package.
     \\
     \\Explanation:
-    \\https://ziglang.org/download/0.17.0/release-notes.html#C-Translation-Moving-to-External-Package
+    \\https://ziglang.org/download/0.17.0/release-notes.html#Windows-Resource-Compilation-Moving-to-an-External-Package
     \\
-    \\External package:
+    \\External package for use with the build system:
+    \\https://codeberg.org/ziglang/rc
+    \\
+    \\External package for command-line use and integration with other build systems:
     \\https://github.com/squeek502/resinator
     \\
-    \\Please see the README.md for instructions on how to install and use the
-    \\resinator command line tool.
+    \\Please see the README.md of each for instructions on how to install and use.
     \\
 ;
 
@@ -5818,6 +5791,11 @@ fn warnAboutForeignBinaries(io: Io, arena: Allocator, opts: struct {
     }
 }
 
+fn parseIcf(arg: []const u8) Compilation.Config.Icf {
+    return stringToEnum(Compilation.Config.Icf, arg) orelse
+        fatal("expected [none|safe|all] after --icf, found {q}", .{arg});
+}
+
 fn parseSubsystem(arg: []const u8) !std.zig.Subsystem {
     return stringToEnum(std.zig.Subsystem, arg) orelse
         fatal("invalid: --subsystem: {q}. Options are:\n{s}", .{
@@ -5921,11 +5899,6 @@ const ClangSearchSanitizer = struct {
         embed_dir: bool = false,
     };
 };
-
-fn parseRcIncludes(arg: []const u8) std.zig.RcIncludes {
-    return stringToEnum(std.zig.RcIncludes, arg) orelse
-        fatal("unsupported rc includes type: {q}", .{arg});
-}
 
 fn parseOptimize(s: []const u8) std.lang.Optimize {
     return std.lang.Optimize.fromString(s) orelse fatal("unrecognized optimization mode: {q}", .{s});

@@ -928,6 +928,16 @@ fn elfLink(lld: *Lld, arena: Allocator) !void {
             try argv.append(gpa, "--print-gc-sections");
         }
 
+        if (!is_obj) {
+            // LLD forbids -r and --icf together.
+            try argv.ensureUnusedCapacity(gpa, 1);
+            switch (comp.config.icf) {
+                .none => {}, // default is known to be none
+                .safe => argv.appendAssumeCapacity("--icf=safe"),
+                .all => argv.appendAssumeCapacity("--icf=all"),
+            }
+        }
+
         if (elf.print_icf_sections) {
             try argv.append(gpa, "--print-icf-sections");
         }

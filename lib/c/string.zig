@@ -110,7 +110,7 @@ fn strcmp(a: [*:0]const c_char, b: [*:0]const c_char) callconv(.c) c_int {
     return strncmp(a, b, std.math.maxInt(usize));
 }
 
-fn strncmp(a: [*:0]const c_char, b: [*:0]const c_char, max: usize) callconv(.c) c_int {
+fn strncmp(a: [*]const c_char, b: [*]const c_char, max: usize) callconv(.c) c_int {
     return switch (std.mem.boundedOrderZ(u8, @ptrCast(a), @ptrCast(b), max)) {
         .eq => 0,
         .gt => 1,
@@ -173,9 +173,8 @@ fn strcspn(p: [*:0]const c_char, values: [*:0]const c_char) callconv(.c) usize {
     return std.mem.findAnySentinel(u8, 0, @ptrCast(p), @ptrCast(values));
 }
 
-fn strspn(dst: [*:0]const c_char, values: [*:0]const c_char) callconv(.c) usize {
-    const dst_slice = std.mem.span(@as([*:0]const u8, @ptrCast(dst)));
-    return std.mem.findNone(u8, dst_slice, std.mem.span(@as([*:0]const u8, @ptrCast(values)))) orelse dst_slice.len;
+fn strspn(p: [*:0]const c_char, values: [*:0]const c_char) callconv(.c) usize {
+    return std.mem.findNoneSentinel(u8, 0, @ptrCast(p), @ptrCast(values));
 }
 
 fn strpbrk(p: [*:0]const c_char, values: [*:0]const c_char) callconv(.c) ?[*:0]c_char {

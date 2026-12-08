@@ -352,15 +352,6 @@ pub const ExecutableOptions = struct {
     use_llvm: ?bool = null,
     use_lld: ?bool = null,
     zig_lib_dir: ?LazyPath = null,
-    /// Deprecated. This functionality will be moved to an external package:
-    /// https://codeberg.org/ziglang/rc
-    ///
-    /// Embed a `.manifest` file in the compilation if the object format supports it.
-    /// https://learn.microsoft.com/en-us/windows/win32/sbscs/manifest-files-reference
-    /// Manifest files must have the extension `.manifest`.
-    /// Can be set regardless of target. The `.manifest` file will be ignored
-    /// if the target object format does not support embedded manifests.
-    win32_manifest: ?LazyPath = null,
 };
 
 pub fn addExecutable(b: *Build, options: ExecutableOptions) *Step.Compile {
@@ -374,7 +365,6 @@ pub fn addExecutable(b: *Build, options: ExecutableOptions) *Step.Compile {
         .use_llvm = options.use_llvm,
         .use_lld = options.use_lld,
         .zig_lib_dir = options.zig_lib_dir,
-        .win32_manifest = options.win32_manifest,
     });
 }
 
@@ -408,15 +398,6 @@ pub const LibraryOptions = struct {
     use_llvm: ?bool = null,
     use_lld: ?bool = null,
     zig_lib_dir: ?LazyPath = null,
-    /// Deprecated. This functionality will be moved to an external package:
-    /// https://codeberg.org/ziglang/rc
-    ///
-    /// Embed a `.manifest` file in the compilation if the object format supports it.
-    /// https://learn.microsoft.com/en-us/windows/win32/sbscs/manifest-files-reference
-    /// Manifest files must have the extension `.manifest`.
-    /// Can be set regardless of target. The `.manifest` file will be ignored
-    /// if the target object format does not support embedded manifests.
-    win32_manifest: ?LazyPath = null,
     /// Win32 module definition file (.def).
     win32_module_definition: ?LazyPath = null,
 };
@@ -432,7 +413,6 @@ pub fn addLibrary(b: *Build, options: LibraryOptions) *Step.Compile {
         .use_llvm = options.use_llvm,
         .use_lld = options.use_lld,
         .zig_lib_dir = options.zig_lib_dir,
-        .win32_manifest = options.win32_manifest,
         .win32_module_definition = options.win32_module_definition,
     });
 }
@@ -553,7 +533,7 @@ pub fn addRunArtifact(b: *Build, exe: *Step.Compile) *Step.Run {
 
     const run_step = Step.Run.create(b, step_name);
     run_step.producer = exe;
-    run_step.addArtifactArg(exe);
+    run_step.addArtifactArg2(exe, .{});
     if (exe.kind == .@"test") {
         const test_server_mode: bool = s: {
             if (exe.test_runner) |r| break :s r.mode == .server;
@@ -600,7 +580,7 @@ pub fn addRunArtifact(b: *Build, exe: *Step.Compile) *Step.Run {
 /// * `addRunArtifact`
 pub fn addRunFile(b: *Build, executable: LazyPath) *Step.Run {
     const run_step = Step.Run.create(b, b.fmt("run {f}", .{executable}));
-    run_step.addFileArg(executable);
+    run_step.addFileArg2(executable, .{});
     return run_step;
 }
 
@@ -2042,7 +2022,7 @@ fn instantiatePackage(
         .user_input_options = package_options.*,
         .invalid_user_input = false,
         .default_step = &child_package.install_tls.step,
-        .top_level_steps = .{},
+        .top_level_steps = .empty,
         .dep_prefix = child_dep_prefix,
         .modules = .empty,
         .named_writefiles = .empty,
