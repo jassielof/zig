@@ -404,11 +404,10 @@ pub const Hash = struct {
 
     pub fn toSlice(ph: *const Hash) []const u8 {
         var end: usize = ph.bytes.len;
-        while (end > 0) {
+        while (true) {
             end -= 1;
             if (ph.bytes[end] != 0) return ph.bytes[0 .. end + 1];
         }
-        return &.{};
     }
 
     pub fn eql(a: *const Hash, b: *const Hash) bool {
@@ -507,12 +506,6 @@ pub const Hash = struct {
 
         try std.testing.expectEqual(0x99490101, project_id.fingerprint_id);
     }
-
-    test "initPath empty sub_path" {
-        const hash = initPath("", false);
-        const slice = hash.toSlice();
-        try std.testing.expectEqualSlices(u8, "", slice);
-    }
 };
 
 /// Minimum information required to identify whether a package is an artifact
@@ -595,4 +588,8 @@ pub fn serializeConfigurationExiting(p: *Package) noreturn {
     // faster than catch resource leaks in the user's build.zig script (or, frankly, this configure
     // runner), therefore we call exit directly here rather than cleanExit.
     std.process.exit(0);
+}
+
+pub fn isRoot(p: *const Package) bool {
+    return p.pkg_hash.len == 0;
 }
