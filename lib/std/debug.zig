@@ -28,7 +28,7 @@ pub const cpu_context = @import("debug/cpu_context.zig");
 /// information behind a generic interface which supports looking up source locations associated
 /// with addresses, as well as unwinding the stack where a safe mechanism to do so exists.
 ///
-/// The Zig Standard Library provides default implementations of `SelfInfo` for common targets, but
+/// The Zig Standard Module provides default implementations of `SelfInfo` for common targets, but
 /// the implementation can be overriden by exposing `root.debug.SelfInfo`. Setting `SelfInfo` to
 /// `void` indicates that the `SelfInfo` API is not supported.
 ///
@@ -247,7 +247,7 @@ pub const Symbol = struct {
 
 /// Deprecated in favor of `std.lang.Optimize.runtimeSafety`, to be removed after 0.18.0
 ///
-/// Returns whether the standard library has safety checks enabled. Callsites
+/// Returns whether the Zig Standard Module has safety checks enabled. Callsites
 /// likely would rather know whether their own module's optimization mode
 /// (found via `@import("builtin").optimize`) has safety checks enabled.
 pub const runtime_safety = builtin.mode.runtimeSafety();
@@ -421,22 +421,8 @@ test dumpHexFallible {
 /// The pointer through which a `cpu_context.Native` is received from callers of stack tracing logic.
 pub const CpuContextPtr = if (cpu_context.Native == noreturn) noreturn else *const cpu_context.Native;
 
-/// Invokes detectable illegal behavior when `ok` is `false`.
-///
-/// In debug and safe modes, calls to this function are always
-/// generated, and the `unreachable` statement triggers a panic.
-///
-/// In fast and small modes, calls to this function are optimized
-/// away, and in fact the optimizer is able to use the assertion in its
-/// heuristics.
-///
-/// Inside a test block, it is best to use the `testing` module rather than
-/// this function, because this function may not detect a test failure in
-/// fast and small mode. Outside of a test block, this assert
-/// function is the correct function to use.
-pub fn assert(ok: bool) void {
-    if (!ok) unreachable; // assertion failure
-}
+/// Deprecated; to be removed after tagging 0.18.0
+pub const assert = std.lang.assert;
 
 /// Invokes detectable illegal behavior when the provided slice is not mapped
 /// or lacks read permissions.
@@ -1601,7 +1587,7 @@ pub fn updateSegfaultHandler(act: ?*const posix.Sigaction) void {
 /// the stack (for a stack trace) when a signal is received requires special target-specific logic.
 ///
 /// On POSIX targets, the signal handler is configured to use the alternative signal stack. Such a
-/// stack is configured by the Zig Standard Library if `std.options.signal_stack_size` is set.
+/// stack is configured by the Zig Standard Module if `std.options.signal_stack_size` is set.
 ///
 /// The signals for which a handler is installed are:
 /// * SIGSEGV (segmentation fault)

@@ -2895,6 +2895,7 @@ fn addEnsureResult(gz: *GenZir, maybe_unused_result: Zir.Inst.Ref, statement: As
             .validate_array_init_ref_ty,
             .array_init_elem_type,
             .array_init_elem_ptr,
+            .freeze,
             => break :b false,
 
             .extended => switch (gz.astgen.instructions.items(.data)[@backingInt(inst)].extended.opcode) {
@@ -3512,9 +3513,9 @@ fn assignDestructureMaybeDecls(
                             .alloc
                         else
                             .alloc_mut;
-                        break :ptr try gz.addUnNode(tag, type_inst, node);
+                        break :ptr try gz.addUnNode(tag, type_inst, variable_node);
                     } else try gz.addAllocExtended(.{
-                        .node = node,
+                        .node = variable_node,
                         .type_inst = type_inst,
                         .align_inst = align_inst,
                         .is_const = is_const,
@@ -3529,9 +3530,9 @@ fn assignDestructureMaybeDecls(
                         } else tag: {
                             break :tag if (this_variable_comptime) .alloc_inferred_comptime_mut else .alloc_inferred_mut;
                         };
-                        break :ptr try gz.addNode(tag, node);
+                        break :ptr try gz.addNode(tag, variable_node);
                     } else try gz.addAllocExtended(.{
-                        .node = node,
+                        .node = variable_node,
                         .type_inst = .none,
                         .align_inst = align_inst,
                         .is_const = is_const,
@@ -9520,6 +9521,7 @@ fn builtinCall(
         .pop_count   => return bitBuiltin(gz, scope, ri, node, params[0], .pop_count),
         .byte_swap   => return bitBuiltin(gz, scope, ri, node, params[0], .byte_swap),
         .bit_reverse => return bitBuiltin(gz, scope, ri, node, params[0], .bit_reverse),
+        .freeze      => return bitBuiltin(gz, scope, ri, node, params[0], .freeze),
 
         .div_exact => return divBuiltin(gz, scope, ri, node, params[0], params[1], .div_exact),
         .div_floor => return divBuiltin(gz, scope, ri, node, params[0], params[1], .div_floor),
