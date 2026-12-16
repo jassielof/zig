@@ -10238,6 +10238,9 @@ fn analyzeSwitchBlock(
         unreachable;
     }
 
+    child_block.runtime_loop = null;
+    child_block.runtime_cond = operand_src;
+
     const switch_ref: Air.Inst.Ref, const item_has_opv = switch_ref: {
         const item_opv = try item_ty.onePossibleValue(pt) orelse {
             assert(maybe_operand_opv == null); // `operand_ty` can only be an OPV type if `item_ty` is one too!
@@ -15383,6 +15386,7 @@ fn analyzePtrArithmetic(
         }
     }
 
+    try sema.validateRuntimeValue(block, op_src, ptr);
     try sema.checkLogicalPtrOperation(block, op_src, ptr_ty);
 
     return block.addInst(.{
@@ -32103,6 +32107,8 @@ fn analyzeSlice(
     });
 
     try sema.requireRuntimeBlock(block, src, runtime_src.?);
+    try sema.validateRuntimeValue(block, ptr_src, ptr);
+
     if (block.wantSafety()) {
         // requirement: slicing C ptr is non-null
         if (ptr_ptr_child_ty.isCPtr(zcu)) {
