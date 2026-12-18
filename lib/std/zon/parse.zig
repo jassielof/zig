@@ -16,7 +16,7 @@ const TokenIndex = std.zig.Ast.TokenIndex;
 const Base = std.zig.number_literal.Base;
 const StrLitErr = std.zig.string_literal.Error;
 const NumberLiteralError = std.zig.number_literal.Error;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const ArrayList = std.ArrayList;
 const ArenaAllocator = std.heap.ArenaAllocator;
 
@@ -3153,6 +3153,20 @@ test "std.zon parse int" {
         .gpa = gpa,
         .arena = arena,
         .source = "-0b11111111111111111111111111111111111111111111111111111111111111111",
+        .diagnostics = &diagnostics,
+    }));
+
+    // Test parsing inexact whole number floats
+    try std.testing.expectEqual(340282346638528859811704183484516925440.0, try fromSliceNoAlloc(f32, .{
+        .gpa = gpa,
+        .arena = arena,
+        .source = "340282346638528859811704183484516925440",
+        .diagnostics = &diagnostics,
+    }));
+    try std.testing.expectEqual(-340282346638528859811704183484516925440.0, try fromSliceNoAlloc(f32, .{
+        .gpa = gpa,
+        .arena = arena,
+        .source = "-340282346638528859811704183484516925440",
         .diagnostics = &diagnostics,
     }));
 
