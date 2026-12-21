@@ -7,7 +7,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 const Value = @import("Value.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Target = std.Target;
 const Zcu = @import("Zcu.zig");
 const log = std.log.scoped(.Type);
@@ -3144,7 +3144,8 @@ pub fn validateExtern(ty: Type, position: ExternPosition, zcu: *const Zcu) bool 
 
         .vector => {
             if (zcu.getTarget().cpu.arch.isSpirv()) return true;
-            return position == .param_ty or position == .ret_ty;
+            if (position != .param_ty and position != .ret_ty) return false;
+            return ty.childType(zcu).validateExtern(.element, zcu);
         },
 
         .void => switch (position) {

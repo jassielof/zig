@@ -5,7 +5,7 @@ const std = @import("std");
 const Ast = std.zig.Ast;
 const mem = std.mem;
 const Allocator = std.mem.Allocator;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const ArrayList = std.ArrayList;
 const StringIndexAdapter = std.hash_map.StringIndexAdapter;
 const StringIndexContext = std.hash_map.StringIndexContext;
@@ -2241,7 +2241,7 @@ fn breakExpr(parent_gz: *GenZir, parent_scope: *Scope, node: Ast.Node.Index) Inn
                 if (!gen_zir.is_comptime)
                     _ = try parent_gz.addRestoreErrRetIndex(.{ .block = gen_zir.break_target }, .always, node);
 
-                _ = try parent_gz.addBreak(break_tag, gen_zir.break_target, .void_value);
+                _ = try parent_gz.addBreakWithSrcNode(break_tag, gen_zir.break_target, .void_value, node);
                 return .unreachable_value;
             }
         },
@@ -6220,6 +6220,11 @@ fn ifExpr(
         if (if_full.error_token) |_| {
             const cond_ri: ResultInfo = .{ .rl = if (payload_is_ref) .ref else .none, .ctx = .error_handling_expr };
             const err_union = try expr(&block_scope, &block_scope.base, cond_ri, if_full.ast.cond_expr);
+
+            if (if_full.payload_token == null) {
+                _ = try block_scope.addUnNode(.ensure_err_union_payload_void, err_union, node);
+            }
+
             const tag: Zir.Inst.Tag = if (payload_is_ref) .is_non_err_ptr else .is_non_err;
             break :c .{
                 .inst = err_union,
@@ -6282,7 +6287,6 @@ fn ifExpr(
                 try then_scope.addDbgVar(.dbg_var_val, ident_name, payload_inst);
                 break :s &payload_val_scope.base;
             } else {
-                _ = try then_scope.addUnNode(.ensure_err_union_payload_void, cond.inst, node);
                 break :s &then_scope.base;
             }
         } else if (if_full.payload_token) |payload_token| {
@@ -6482,6 +6486,11 @@ fn whileExpr(
         if (while_full.error_token) |_| {
             const cond_ri: ResultInfo = .{ .rl = if (payload_is_ref) .ref else .none };
             const err_union = try fullBodyExpr(&cond_scope, &cond_scope.base, cond_ri, while_full.ast.cond_expr, .normal);
+
+            if (while_full.payload_token == null) {
+                _ = try cond_scope.addUnNode(.ensure_err_union_payload_void, err_union, node);
+            }
+
             const tag: Zir.Inst.Tag = if (payload_is_ref) .is_non_err_ptr else .is_non_err;
             break :c .{
                 .inst = err_union,
@@ -6552,7 +6561,6 @@ fn whileExpr(
                 dbg_var_inst = payload_inst.toRef();
                 break :s &payload_val_scope.base;
             } else {
-                _ = try then_scope.addUnNode(.ensure_err_union_payload_void, cond.inst, node);
                 break :s &then_scope.base;
             }
         } else if (while_full.payload_token) |payload_token| {
@@ -6797,7 +6805,10 @@ fn forExpr(
                 return astgen.failTok(capture_token, "pointer modifier invalid on discard", .{});
             }
             // Skip over the comma, and on to the next capture (or the ending pipe character).
-            capture_token = ident_tok + 2;
+            capture_token = ident_tok + 1;
+            if (tree.tokenTag(capture_token) == .comma) {
+                capture_token += 1;
+            }
 
             try emitDbgNode(parent_gz, input);
             if (tree.nodeTag(input) == .for_range) {
@@ -6907,7 +6918,10 @@ fn forExpr(
             const ident_tok = capture_token + @intFromBool(capture_is_ref);
             const capture_name = tree.tokenSlice(ident_tok);
             // Skip over the comma, and on to the next capture (or the ending pipe character).
-            capture_token = ident_tok + 2;
+            capture_token = ident_tok + 1;
+            if (tree.tokenTag(capture_token) == .comma) {
+                capture_token += 1;
+            }
 
             if (mem.eql(u8, capture_name, "_")) continue;
 

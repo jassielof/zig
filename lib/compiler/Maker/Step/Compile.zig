@@ -9,7 +9,7 @@ const Path = std.Build.Cache.Path;
 const Module = std.Build.Configuration.Module;
 const Io = std.Io;
 const Sha256 = std.crypto.hash.sha2.Sha256;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 const Step = @import("../Step.zig");
 const Maker = @import("../../Maker.zig");
@@ -629,6 +629,9 @@ fn lowerZigArgs(
         "-z", try arena.print("max-page-size={d}", .{size}),
     };
     if (conf_comp.flags.link_z_defs) (try zig_args.addManyAsArray(gpa, 2)).* = .{ "-z", "defs" };
+    if (conf_comp.flags4.link_z_nodelete) (try zig_args.addManyAsArray(gpa, 2)).* = .{ "-z", "nodelete" };
+    if (conf_comp.flags4.link_z_origin) (try zig_args.addManyAsArray(gpa, 2)).* = .{ "-z", "origin" };
+    if (conf_comp.flags4.link_z_nocopyreloc) (try zig_args.addManyAsArray(gpa, 2)).* = .{ "-z", "nocopyreloc" };
 
     try zig_args.ensureUnusedCapacity(gpa, 2);
     if (conf_comp.libc_file.value) |libc_file| {

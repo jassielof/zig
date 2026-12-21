@@ -3,7 +3,7 @@ const builtin = @import("builtin");
 const std = @import("../../../std.zig");
 const Io = std.Io;
 const mem = std.mem;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const testing = std.testing;
 const linux = std.os.linux;
 
@@ -67,7 +67,9 @@ test "nop" {
     try testing.expectEqual(@as(u32, 1), ring.sq_ready());
     try testing.expectEqual(@as(u32, 0), ring.cq_ready());
 
+    try testing.expectEqual(@as(u32, 0), ring.sq_space_left());
     try testing.expectEqual(@as(u32, 1), try ring.submit());
+    try testing.expectEqual(@as(u32, 1), ring.sq_space_left());
     try testing.expectEqual(@as(u32, 1), ring.sq.sqe_head);
     try testing.expectEqual(@as(u32, 1), ring.sq.sqe_tail);
     try testing.expectEqual(@as(u32, 1), ring.sq.tail.*);

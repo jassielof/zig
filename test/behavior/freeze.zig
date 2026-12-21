@@ -1,6 +1,6 @@
 const builtin = @import("builtin");
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const expect = std.testing.expect;
 
 comptime {
@@ -9,6 +9,11 @@ comptime {
 
     assert(@freeze(undef(@Vector(2, bool)))[1] == false);
     assert(@freeze(undef(@Vector(2, i32)))[1] == 0);
+
+    assert(@freeze(@Vector(2, bool){ true, undefined })[0] == true);
+    assert(@freeze(@Vector(2, bool){ true, undefined })[1] == false);
+    assert(@freeze(@Vector(2, i32){ -1, undefined })[0] == -1);
+    assert(@freeze(@Vector(2, i32){ -1, undefined })[1] == 0);
 }
 
 test "@freeze bool" {

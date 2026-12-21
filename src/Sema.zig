@@ -9,7 +9,7 @@ const std = @import("std");
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const log = std.log.scoped(.sema);
 
 const Sema = @This();
@@ -2620,6 +2620,15 @@ fn failWithInvalidPtrArithmetic(sema: *Sema, block: *Block, src: LazySrcLoc, ari
         break :msg msg;
     };
     return sema.failWithOwnedErrorMsg(block, msg);
+}
+
+fn failWithPtrUnderflow(sema: *Sema, block: *Block, src: LazySrcLoc) CompileError {
+    return sema.failWithOwnedErrorMsg(block, msg: {
+        const msg = try sema.errMsg(src, "pointer computation here causes illegal behavior", .{});
+        errdefer msg.destroy(sema.gpa);
+        try sema.errNote(src, msg, "resulting pointer exceeds bounds of containing value which may trigger overflow", .{});
+        break :msg msg;
+    });
 }
 
 /// We don't return a pointer to the new error note because the pointer
@@ -7524,7 +7533,7 @@ fn zirFreeze(sema: *Sema, block: *Block, inst: Zir.Inst.Index) CompileError!Air.
     }
 
     if (sema.resolveValue(operand)) |val| {
-        if (!val.isUndef(zcu)) return operand;
+        if (!try sema.anyUndef(block, operand_src, val)) return operand;
         const scalar_value: Value = switch (scalar_ty.zigTypeTag(zcu)) {
             .bool => .false,
             .int => .fromInterned(try pt.intern(.{ .int = .{
@@ -7533,7 +7542,13 @@ fn zirFreeze(sema: *Sema, block: *Block, inst: Zir.Inst.Index) CompileError!Air.
             } })),
             else => unreachable,
         };
-        return .fromValue(try splat(sema, operand_ty, scalar_value));
+        if (val.isUndef(zcu)) return .fromValue(try splat(sema, operand_ty, scalar_value));
+        const elems = try sema.arena.alloc(InternPool.Index, operand_ty.vectorLen(zcu));
+        for (elems, 0..) |*elem, elem_idx| {
+            const elem_val = try val.elemValue(pt, elem_idx);
+            elem.* = if (elem_val.isUndef(zcu)) scalar_value.toIntern() else elem_val.toIntern();
+        }
+        return .fromValue(try pt.aggregateValue(operand_ty, elems));
     }
 
     return block.addUnOp(.freeze, operand);
@@ -8891,45 +8906,46 @@ fn validateResolvedFuncType(
     const pt = sema.pt;
     const zcu = pt.zcu;
     const gpa = zcu.comp.gpa;
-    if (!target_util.fnCallConvAllowsZigTypes(@"callconv")) {
-        // Check that all parameter types are extern-compatible.
-        for (param_types, 0..) |param_ty_ip, param_index| {
-            const param_ty: Type = .fromInterned(param_ty_ip);
-            if (!param_ty.validateExtern(.param_ty, zcu)) {
-                const param_src: LazySrcLoc = if (maybe_func_decl_inst) |inst| .{
-                    .baseline = .{ .inst = inst, .node = .main },
-                    .offset = .{ .fn_proto_param = .{
-                        .fn_proto_node_offset = .zero,
-                        .param_index = @intCast(param_index),
-                    } },
-                } else src;
-                return sema.failWithOwnedErrorMsg(block, msg: {
-                    const msg = try sema.errMsg(param_src, "parameter of type '{f}' not allowed in function with calling convention '{t}'", .{
-                        param_ty.fmt(zcu), @"callconv",
-                    });
-                    errdefer msg.destroy(gpa);
-                    try sema.explainWhyTypeIsNotExtern(msg, param_src, param_ty, .param_ty);
-                    try sema.addDeclaredHereNote(msg, param_ty);
-                    break :msg msg;
-                });
-            }
-        }
-        // Check that the return type is extern-compatible.
-        if (!ret_ty.validateExtern(.ret_ty, zcu)) {
-            const ret_ty_src: LazySrcLoc = if (maybe_func_decl_inst) |inst| .{
+
+    if (target_util.fnCallConvAllowsZigTypes(@"callconv")) return;
+
+    // Check that all parameter types are extern-compatible.
+    for (param_types, 0..) |param_ty_ip, param_index| {
+        const param_ty: Type = .fromInterned(param_ty_ip);
+        if (!param_ty.validateExtern(.param_ty, zcu)) {
+            const param_src: LazySrcLoc = if (maybe_func_decl_inst) |inst| .{
                 .baseline = .{ .inst = inst, .node = .main },
-                .offset = .{ .node_offset_fn_type_ret_ty = .zero },
+                .offset = .{ .fn_proto_param = .{
+                    .fn_proto_node_offset = .zero,
+                    .param_index = @intCast(param_index),
+                } },
             } else src;
             return sema.failWithOwnedErrorMsg(block, msg: {
-                const msg = try sema.errMsg(ret_ty_src, "return type '{f}' not allowed in function with calling convention '{t}'", .{
-                    ret_ty.fmt(zcu), @"callconv",
+                const msg = try sema.errMsg(param_src, "parameter of type '{f}' not allowed in function with calling convention '{t}'", .{
+                    param_ty.fmt(zcu), @"callconv",
                 });
                 errdefer msg.destroy(gpa);
-                try sema.explainWhyTypeIsNotExtern(msg, ret_ty_src, ret_ty, .ret_ty);
-                try sema.addDeclaredHereNote(msg, ret_ty);
+                try sema.explainWhyTypeIsNotExtern(msg, param_src, param_ty, .param_ty);
+                try sema.addDeclaredHereNote(msg, param_ty);
                 break :msg msg;
             });
         }
+    }
+    // Check that the return type is extern-compatible.
+    if (!ret_ty.validateExtern(.ret_ty, zcu)) {
+        const ret_ty_src: LazySrcLoc = if (maybe_func_decl_inst) |inst| .{
+            .baseline = .{ .inst = inst, .node = .main },
+            .offset = .{ .node_offset_fn_type_ret_ty = .zero },
+        } else src;
+        return sema.failWithOwnedErrorMsg(block, msg: {
+            const msg = try sema.errMsg(ret_ty_src, "return type '{f}' not allowed in function with calling convention '{t}'", .{
+                ret_ty.fmt(zcu), @"callconv",
+            });
+            errdefer msg.destroy(gpa);
+            try sema.explainWhyTypeIsNotExtern(msg, ret_ty_src, ret_ty, .ret_ty);
+            try sema.addDeclaredHereNote(msg, ret_ty);
+            break :msg msg;
+        });
     }
 }
 
@@ -15220,12 +15236,14 @@ fn analyzeArithmetic(
                 }
 
                 try sema.ensureLayoutResolved(lhs_elem_ty, src, .ptr_offset);
-                const elem_size = lhs_elem_ty.abiSize(zcu);
-                if (elem_size == 0) {
+
+                if (!lhs_elem_ty.hasRuntimeBits(zcu)) {
                     return sema.fail(block, src, "pointer subtraction requires element type '{f}' to have runtime bits", .{
                         lhs_elem_ty.fmt(zcu),
                     });
                 }
+                const elem_size = lhs_elem_ty.abiSize(zcu);
+                assert(elem_size != 0);
 
                 const runtime_src = runtime_src: {
                     if (sema.resolveValue(lhs)) |lhs_value| {
@@ -15422,8 +15440,11 @@ fn analyzePtrArithmetic(
 
         if (index == 0) return ptr;
         if (air_tag == .ptr_sub) {
-            const elem_size = elem_ty.abiSize(zcu);
-            return .fromValue(try sema.ptrSubtract(block, op_src, ptr_val, index * elem_size, new_ptr_ty));
+            const result = ptr_val.ptrSubtractElems(index, new_ptr_ty, pt) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.PointerUnderflow => return sema.failWithPtrUnderflow(block, op_src),
+            };
+            return .fromValue(result);
         } else {
             return .fromValue(try pt.getCoerced(try ptr_val.ptrElem(index, pt), new_ptr_ty));
         }
@@ -24324,12 +24345,12 @@ fn zirFieldParentPtr(sema: *Sema, block: *Block, extended: Zir.Inst.Extended.Ins
             errdefer msg.destroy(sema.gpa);
             try sema.errNote(inst_src, msg, "parent pointer type '{f}' has alignment '{d}'", .{
                 parent_ptr_ty.fmt(zcu),
-                parent_ptr_ty.abiAlignment(zcu),
+                parent_ptr_ty.ptrAlignment(zcu).toByteUnits().?,
             });
             if (parent_ty.isTuple(zcu)) {
                 try sema.errNote(field_ptr_src, msg, "tuple field '{d}' limits alignment to '{d}'", .{
                     field_index,
-                    field_ptr_ty.ptrAlignment(zcu),
+                    hypothetical_field_ptr_ty.ptrAlignment(zcu).toByteUnits().?,
                 });
             } else {
                 try sema.errNote(parent_ty.srcLoc(zcu), msg, "{t} field '{f}' limits alignment to '{d}'", .{
@@ -24339,7 +24360,7 @@ fn zirFieldParentPtr(sema: *Sema, block: *Block, extended: Zir.Inst.Extended.Ins
                         .@"union" => parent_ty.unionTagTypeHypothetical(zcu).enumFieldName(field_index, zcu).fmt(ip),
                         else => unreachable,
                     },
-                    field_ptr_ty.ptrAlignment(zcu),
+                    hypothetical_field_ptr_ty.ptrAlignment(zcu).toByteUnits().?,
                 });
             }
             try sema.errNote(inst_src, msg, "use @alignCast to assert pointer alignment", .{});
@@ -24357,14 +24378,7 @@ pub fn ptrSubtract(sema: *Sema, block: *Block, src: LazySrcLoc, ptr_val: Value, 
         .ptr => |ptr| ptr,
         else => unreachable,
     };
-    if (ptr.byte_offset < byte_subtract) {
-        return sema.failWithOwnedErrorMsg(block, msg: {
-            const msg = try sema.errMsg(src, "pointer computation here causes illegal behavior", .{});
-            errdefer msg.destroy(sema.gpa);
-            try sema.errNote(src, msg, "resulting pointer exceeds bounds of containing value which may trigger overflow", .{});
-            break :msg msg;
-        });
-    }
+    if (ptr.byte_offset < byte_subtract) return sema.failWithPtrUnderflow(block, src);
     return Value.fromInterned(try pt.intern(.{ .ptr = .{
         .ty = new_ty.toIntern(),
         .base_addr = ptr.base_addr,
@@ -25487,7 +25501,6 @@ fn zirBuiltinExtern(
     }
 
     const ptr_info = ptr_ty.ptrInfo(zcu);
-
     const elem_ty: Type = .fromInterned(ptr_info.child);
     try sema.ensureLayoutResolved(elem_ty, src, .@"extern");
 
@@ -25500,13 +25513,27 @@ fn zirBuiltinExtern(
             break :msg msg;
         });
     }
-    if (elem_ty.zigTypeTag(zcu) == .@"fn" and !ptr_info.flags.is_const) {
-        return sema.failWithOwnedErrorMsg(block, msg: {
+
+    if (zcu.typeToFunc(elem_ty)) |func_ty_info| {
+        if (!ptr_info.flags.is_const) return sema.failWithOwnedErrorMsg(block, msg: {
             const msg = try sema.errMsg(ty_src, "extern symbol cannot have type '{f}'", .{ptr_ty.fmt(zcu)});
             errdefer msg.destroy(sema.gpa);
             try sema.errNote(ty_src, msg, "pointer to extern function must be 'const'", .{});
             break :msg msg;
         });
+
+        for (func_ty_info.param_types.get(ip)) |param_ty_ip| {
+            try sema.ensureLayoutResolved(.fromInterned(param_ty_ip), ty_src, .parameter);
+        }
+        try sema.ensureLayoutResolved(.fromInterned(func_ty_info.return_type), ty_src, .return_type);
+        try sema.validateResolvedFuncType(
+            block,
+            func_ty_info.cc,
+            func_ty_info.param_types.get(ip),
+            .fromInterned(func_ty_info.return_type),
+            ty_src,
+            null,
+        );
     }
 
     const options = try sema.resolveExternOptions(block, options_src, extra.rhs);
@@ -25831,6 +25858,45 @@ pub fn validateVarType(
     return sema.failWithOwnedErrorMsg(block, msg);
 }
 
+pub fn validateExternConstType(
+    sema: *Sema,
+    block: *Block,
+    src: LazySrcLoc,
+    ty: Type,
+    maybe_func_decl_inst: ?InternPool.TrackedInst.Index,
+) CompileError!void {
+    const pt = sema.pt;
+    const zcu = pt.zcu;
+    const ip = &zcu.intern_pool;
+    ty.assertHasLayout(zcu);
+
+    if (!ty.validateExtern(.other, zcu)) {
+        const msg = msg: {
+            const msg = try sema.errMsg(src, "extern constant cannot have type '{f}'", .{ty.fmt(zcu)});
+            errdefer msg.destroy(sema.gpa);
+            try sema.explainWhyTypeIsNotExtern(msg, src, ty, .other);
+            break :msg msg;
+        };
+        return sema.failWithOwnedErrorMsg(block, msg);
+    }
+
+    if (zcu.typeToFunc(ty)) |func_ty_info| {
+        for (func_ty_info.param_types.get(ip)) |param_ty_ip| {
+            try sema.ensureLayoutResolved(.fromInterned(param_ty_ip), src, .parameter);
+        }
+
+        try sema.ensureLayoutResolved(.fromInterned(func_ty_info.return_type), src, .return_type);
+        try sema.validateResolvedFuncType(
+            block,
+            func_ty_info.cc,
+            func_ty_info.param_types.get(ip),
+            .fromInterned(func_ty_info.return_type),
+            src,
+            maybe_func_decl_inst,
+        );
+    }
+}
+
 fn explainWhyTypeIsComptime(
     sema: *Sema,
     msg: *Zcu.ErrorMsg,
@@ -26026,7 +26092,10 @@ pub fn explainWhyTypeIsNotExtern(
             .param_ty => try sema.errNote(src_loc, msg, "arrays are not allowed as a parameter type", .{}),
             else => try sema.explainWhyTypeIsNotExtern(msg, src_loc, ty.childType(zcu), .element),
         },
-        .vector => try sema.errNote(src_loc, msg, "vectors have no guaranteed in-memory representation", .{}),
+        .vector => switch (position) {
+            .ret_ty, .param_ty => try sema.explainWhyTypeIsNotExtern(msg, src_loc, ty.childType(zcu), .element),
+            else => try sema.errNote(src_loc, msg, "vectors have no guaranteed in-memory representation", .{}),
+        },
         .optional => try sema.errNote(src_loc, msg, "non-pointer optionals have no guaranteed in-memory representation", .{}),
     }
 }

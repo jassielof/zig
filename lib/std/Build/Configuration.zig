@@ -4,7 +4,7 @@ const std = @import("../std.zig");
 const builtin = @import("builtin");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const max_u32 = std.math.maxInt(u32);
 const native_endian = builtin.target.cpu.arch.endian();
 
@@ -1148,7 +1148,9 @@ pub const Step = extern struct {
             incremental: DefaultingBool,
             function_sections: DefaultingBool,
             data_sections: DefaultingBool,
-            _: u3 = 0,
+            link_z_nodelete: bool,
+            link_z_origin: bool,
+            link_z_nocopyreloc: bool,
         };
 
         pub fn isDynamicLibrary(compile: *const Compile) bool {

@@ -6,7 +6,7 @@ const tls = std.crypto.tls;
 const Client = @This();
 const mem = std.mem;
 const crypto = std.crypto;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Certificate = std.crypto.Certificate;
 const Reader = std.Io.Reader;
 const Writer = std.Io.Writer;
@@ -919,7 +919,7 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                                         break :txt cleartext_writer.buffered();
                                     };
 
-                                    const finished_msg_buf = &cleartext_bufs[cert_buf_index + 1 % 2];
+                                    const finished_msg_buf = &cleartext_bufs[(cert_buf_index + 1) % 2];
                                     var finished_msg_writer: std.Io.Writer = .fixed(finished_msg_buf);
 
                                     const header_buf = .{@backingInt(tls.ContentType.application_data)} ++ int(u16, @backingInt(tls.ProtocolVersion.tls_1_2)) ++ int(u16, @intCast(cleartext.len + P.AEAD.tag_length));
