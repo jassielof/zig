@@ -2,6 +2,7 @@
 //! https://github.com/loongson-community/loongarch-opcodes.
 
 const std = @import("std");
+const assert = std.safety.assert;
 const mem = std.mem;
 const Allocator = mem.Allocator;
 const Reader = std.Io.Reader;
@@ -131,7 +132,7 @@ pub const Slot = bitpack struct {
     payload: Slot.Payload,
 
     comptime {
-        std.safety.assert(@sizeOf(Slot) == 4);
+        assert(@sizeOf(Slot) == 4);
     }
 
     const Payload = bitpack union {
@@ -367,7 +368,7 @@ pub fn parse(desc: *OpcodeDesc, gpa: Allocator, data: []const u8) !void {
         // parse attributes
         while (tokens.next()) |attr| {
             if (attr[0] != '@') return error.MalformedAttribute;
-            if (mem.indexOfScalar(u8, attr, '=')) |eql_pos| {
+            if (mem.findScalar(u8, attr, '=')) |eql_pos| {
                 const attr_name = attr[1..][0 .. eql_pos - 1];
                 const attr_val = attr[eql_pos + 1 ..];
 
