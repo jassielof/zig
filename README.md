@@ -146,7 +146,7 @@ while your Zig build has the option to be a Debug build. It also works
 completely independently from MSVC so you don't need it to be installed.
 
 Determine the URL by
-[looking at the CI script](https://codeberg.org/ziglang/zig/src/branch/master/ci/x86_64-windows-debug.ps1#L1-L4).
+[looking at the CI script](ci/x86_64-windows-debug.ps1#L1-L4).
 It will look something like this (replace `$VERSION` with the one you see by
 following the above link):
 
@@ -777,7 +777,7 @@ If you will be debugging the Zig compiler itself, or if you will be debugging
 any project compiled with Zig's LLVM backend (not recommended with the LLDB
 fork, prefer vanilla LLDB with a version that matches the version of LLVM that
 Zig is using), you can get a better debugging experience by using
-[`lldb/pretty_printers.py`](https://codeberg.org/ziglang/zig/src/branch/master/lib/lldb/pretty_printers.py)
+[`lldb/pretty_printers.py`](lib/lldb/pretty_printers.py)
 which is included in Zig's installed lib dir.
 
 Put this line in `~/.lldbinit`:
