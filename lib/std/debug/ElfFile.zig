@@ -85,7 +85,7 @@ pub const DebugInfoSearchPaths = struct {
             .global_debug = &.{
                 "/usr/lib/debug",
             },
-            .exe_dir = std.fs.path.dirname(exe_path) orelse ".",
+            .exe_dir = Io.Dir.path.dirname(exe_path) orelse ".",
         };
         @compileError("std.Options.elf_debug_info_search_paths must be provided");
     }
@@ -217,7 +217,7 @@ pub fn load(
                 result.sections.values[0..dwarf.sections.values.len],
             ) |*dwarf_section, section| if (section) |s| {
                 dwarf_section.* = .{ .slice = s.bytes };
-            };
+            }
             break :dwarf dwarf;
         },
         .eh_frame = if (result.sections.get(.eh_frame)) |s| .{

@@ -1087,7 +1087,7 @@ const FuzzTestRunner = struct {
             errdefer for (instances[0..id]) |*spawned| {
                 spawned.child.kill(io);
                 spawned.progress_node.end();
-            };
+            }
             instance.child = try process.spawn(io, spawn_options);
             instance.progress_node = progress_node.start("starting fuzzer", 0);
         }
@@ -1609,7 +1609,7 @@ fn evalZigTest(
                 step.result_peak_rss,
                 child.resource_usage_statistics.getMaxRss() orelse 0,
             );
-        };
+        }
 
         switch (try waitZigTest(
             graph.arena,
@@ -1904,7 +1904,7 @@ fn evalGeneric(
         if (stderr_is_diagnostic) {
             try step.setResultStderr(maker.gpa, bytes);
         }
-    };
+    }
 
     step.result_peak_rss = child.resource_usage_statistics.getMaxRss() orelse 0;
 
@@ -2379,8 +2379,8 @@ fn runCommand(
                     .bad_os_or_cpu => {
                         if (allow_skip) return error.MakeSkipped;
 
-                        const host_name = try host.zigTriple(arena);
-                        const foreign_name = try root_target.zigTriple(arena);
+                        const host_name = try arena.print("{f}", .{std.fmt.alt(&host, .printZigTriple)});
+                        const foreign_name = try arena.print("{f}", .{std.fmt.alt(&root_target, .printZigTriple)});
 
                         return step.fail(maker, "the host system ({s}) is unable to execute binaries from the target ({s})", .{
                             host_name, foreign_name,
@@ -2941,8 +2941,8 @@ fn failForeign(
         .check, .zig_test => {
             if (conf_run.flags.skip_foreign_checks) return error.MakeSkipped;
 
-            const host_name = try host_target.zigTriple(arena);
-            const foreign_name = try artifact_target.zigTriple(arena);
+            const host_name = try arena.print("{f}", .{std.fmt.alt(host_target, .printZigTriple)});
+            const foreign_name = try arena.print("{f}", .{std.fmt.alt(artifact_target, .printZigTriple)});
 
             return step.fail(maker,
                 \\unable to spawn foreign binary '{s}' ({s}) on host system ({s})
